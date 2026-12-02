@@ -17,6 +17,7 @@ import backup
 import google
 import icon
 import msgraph
+import ms_login
 import store
 import tls
 import webauthn
@@ -131,7 +132,8 @@ MAX_CLEANUP_POST = 16 * 1024 * 1024     # signed in: the Cleanup form carries ev
 
 # reachable without signing in
 OPEN_PATHS = {"/login", "/setup", "/cert", "/ca.crt", "/auth/login/options", "/auth/login",
-              "/auth/register/options", "/auth/register", "/setup/password", "/login/password"}
+              "/auth/register/options", "/auth/register", "/setup/password", "/login/password",
+              "/ms-callback"}   # fork: Microsoft redirect; protected by the one-time state, not the cookie
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -353,12 +355,25 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/signin/microsoft":
             if not msgraph.configured():
                 return self._redirect("/")
+            if ms_login.enabled():      # fork: auth code + PKCE (tenants that block device code)
+                try:
+                    return self._redirect(ms_login.start())
+                except ms_login.LoginError as e:
+                    return self._send(200, web.signin_microsoft({}, error=str(e)))
             return self._send(200, web.signin_microsoft(device.state))
         if path == "/signin/microsoft/done":
             if device.state.get("status") == "done":
                 device.state = {}
                 return self._redirect("/")
             return self._send(200, web.signin_microsoft(device.state))
+        if path == "/ms-callback":      # fork: back from Microsoft sign-in (see ms_login.py)
+            try:
+                who = ms_login.finish("https://x" + self.path)
+                log.info("Microsoft sign-in complete (%s)", who)
+                return self._redirect("/")
+            except Exception as e:
+                log.warning("Microsoft sign-in failed: %s", e)
+                return self._send(400, web.signin_microsoft({}, error=str(e)[:300]))
         if path == "/signin/google":
             if not google.configured():
                 return self._redirect("/")
