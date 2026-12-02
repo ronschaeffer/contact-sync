@@ -1,15 +1,15 @@
 """Microsoft sign-in without device code (fork addition, ronschaeffer/contact-sync).
 
 Tenants with Entra security defaults (or a Conditional Access policy) block the device-code flow
-(AADSTS530035). This helper signs in with the authorization-code flow + PKCE and the redirect
-http://localhost instead, the same paste-back approach the app already uses for Google.
+(AADSTS530035). This helper signs in with the authorization-code flow + PKCE and a paste-back
+redirect instead, the same paste-back approach the app already uses for Google.
 
 The app registration needs the platform "Mobile and desktop applications" with redirect URI
-http://localhost, and "Allow public client flows" on (no client secret).
+https://login.microsoftonline.com/common/oauth2/nativeclient (or set MS_REDIRECT_URI), and "Allow public client flows" on (no client secret).
 
 Usage (inside the container):
     python /app/ms_login.py start            # prints the sign-in URL
-    python /app/ms_login.py finish '<URL>'   # the http://localhost/?code=... address the browser landed on
+    python /app/ms_login.py finish '<URL>'   # the address the browser landed on (...nativeclient?code=...)
 
 The tokens are saved exactly as the device-code sign-in saves them, so the app refreshes them as usual.
 """
@@ -26,7 +26,9 @@ import msgraph
 import net
 import store
 
-REDIRECT = "http://localhost"
+# Microsoft's own landing page for native apps: it loads in any browser (an http://localhost redirect
+# fails in browsers that refuse localhost), and the code is in its address bar.
+REDIRECT = os.environ.get("MS_REDIRECT_URI", "https://login.microsoftonline.com/common/oauth2/nativeclient")
 PENDING = os.path.join(store.DATA_DIR, ".ms_login_pending.json")
 MAX_AGE = 15 * 60
 
